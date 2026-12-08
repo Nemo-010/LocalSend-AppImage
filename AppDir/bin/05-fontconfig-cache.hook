@@ -1,0 +1,31 @@
+#!/bin/sh
+
+# ostree/bootc hosts check out every directory with an mtime of 0, and fontconfig
+# treats a cache with a recorded mtime of 0 as valid forever. The fontconfig cache
+# in our private XDG_CACHE_HOME outlives image upgrades, so after one it keeps
+# pointing at font files that no longer exist and the app renders no text.
+# Drop that cache whenever the host image has changed.
+
+_fc_cache=$XDG_CACHE_HOME/fontconfig
+_fc_stamp=$XDG_CACHE_HOME/fontconfig.stamp
+_fc_mtime_zero=0
+
+for _fc_dir in /usr/share/fonts /usr/local/share/fonts "$DATADIR"/fonts; do
+	[ -d "$_fc_dir" ] || continue
+	if [ "$(stat -c %Y "$_fc_dir" 2>/dev/null || :)" = 0 ]; then
+		_fc_mtime_zero=1
+		break
+	fi
+done
+
+if [ "$_fc_mtime_zero" = 1 ]; then
+	_fc_id=$(sed -n 's/^\(OSTREE_VERSION\|VERSION_ID\|BUILD_ID\)=//p' /etc/os-release 2>/dev/null || :)
+	if [ -d "$_fc_cache" ] && [ "$(cat "$_fc_stamp" 2>/dev/null || :)" != "$_fc_id" ]; then
+		rm -rf "$_fc_cache" || :
+	fi
+	if [ -d "$XDG_CACHE_HOME" ]; then
+		printf '%s\n' "$_fc_id" > "$_fc_stamp" 2>/dev/null || :
+	fi
+fi
+
+unset _fc_cache _fc_stamp _fc_mtime_zero _fc_dir _fc_id
